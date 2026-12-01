@@ -349,3 +349,17 @@ body.cursor-oculto, body.cursor-oculto * { cursor: none !important; }
   background: #00838f; color: #fff; border-radius: 3px; padding: 2px 7px; font-size: 12px; white-space: nowrap;
   box-shadow: 0 1px 3px rgba(0,0,0,.3);
 }
+/* trena */
+#cota-trena {
+  position: absolute; transform: translate(-50%, -100%); pointer-events: none; z-index: 5;
+  background: #ad1457; color: #fff; border-radius: 3px; padding: 3px 9px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+#cota-trena[hidden], #marca-trena[hidden] { display: none; }
+#marca-trena {
+  position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; pointer-events: none; z-index: 6;
+  border: 2px solid #ad1457; background: #fff; border-radius: 50%;
+}
+#marca-trena.vertice { border-radius: 0; background: #ad1457; }
+#marca-trena.aresta { border-radius: 0; transform: rotate(45deg); background: #f8bbd0; }
+#marca-trena.mesa { border-style: dashed; background: transparent; }

@@ -478,6 +478,106 @@ function posicionarRotuloMF() {
   if (MF.res.els) MF.res.cotas.forEach((c, i) => por(c.pos, MF.res.els[i], 0));
   else por(MF.res.centro, rotuloMF, -10);
 }
+// ---------- Trena (N): clique num ponto e estique até outro ----------
+// O ponto encaixa em vértices (quadradinho) e arestas de verdade (losango); fora disso pega a superfície
+// (bolinha) ou a mesa. Mostra a distância e quanto anda em X, Y e Z.
+let MT = null; // { p1, p2, grupo, rotulo, marca }
+const rotuloMT = el('div', { id: 'cota-trena', hidden: true }); vista.appendChild(rotuloMT);
+const marcaMT = el('div', { id: 'marca-trena', hidden: true }); vista.appendChild(marcaMT);
+function entrarMT() {
+  encerrarModos('MT');
+  if (MT) return;
+  MT = { p1: null, p2: null, fixo: false, grupo: new THREE.Group() };
+  cena.add(MT.grupo); gizmo.detach(); vista.classList.add('escolhendo'); atualizarVisual(); desenhar();
+  mensagem(tr('Trena: clique no primeiro ponto e depois no segundo. Encaixa em vértices e arestas. Esc sai.'));
+}
+function sairMT() {
+  if (!MT) return;
+  limparLinhaMT(); cena.remove(MT.grupo); MT = null;
+  rotuloMT.hidden = true; marcaMT.hidden = true; vista.classList.remove('escolhendo'); atualizarVisual();
+}
+function limparLinhaMT() { if (!MT) return; for (const o of [...MT.grupo.children]) { MT.grupo.remove(o); o.geometry?.dispose(); } }
+const naTela = (p, r) => { const q = p.clone().project(camera); return [(q.x + 1) / 2 * r.width + r.left, (1 - q.y) / 2 * r.height + r.top]; };
+// aresta "de verdade": a vizinha do outro lado tem outra normal (as diagonais das faces planas não contam)
+function arestaReal(geo, t, j) {
+  const p = geo.attributes.position.array, viz = vizinhosTri(geo), ia = t * 9 + j * 3, ib = t * 9 + ((j + 1) % 3) * 3;
+  const igual = (x, y) => Math.abs(p[x] - p[y]) < 1e-4 && Math.abs(p[x + 1] - p[y + 1]) < 1e-4 && Math.abs(p[x + 2] - p[y + 2]) < 1e-4;
+  const n0 = normalTri(p, t, new V3()), n1 = new V3();
+  for (const v of viz[t]) {
+    let a = false, b = false;
+    for (let k = 0; k < 3; k++) { if (igual(v * 9 + k * 3, ia)) a = true; if (igual(v * 9 + k * 3, ib)) b = true; }
+    if (a && b) return normalTri(p, v, n1).dot(n0) < 0.9998;
+  }
+  return true; // borda aberta
+}
+function pontoMT(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = ray.intersectObjects(alvosMF(), false)[0];
+  if (!hit) {
+    const p = ray.ray.intersectPlane(new THREE.Plane(new V3(0, 0, 1), 0), new V3());
+    return p ? { p, tipo: 'mesa' } : null;
+  }
+  const m = hit.object, geo = m.geometry, pos = geo.attributes.position.array, t = hit.faceIndex;
+  m.updateMatrixWorld(true);
+  const vs = [0, 1, 2].map(k => new V3().fromArray(pos, t * 9 + k * 3).applyMatrix4(m.matrixWorld));
+  // vértice mais perto do mouse, até 12 px
+  let melhor = null, dmin = 12;
+  for (const v of vs) { const [x, y] = naTela(v, r), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < dmin) { dmin = d; melhor = { p: v.clone(), tipo: 'vertice' }; } }
+  if (melhor) return melhor;
+  // ponto mais perto numa aresta de verdade, até 8 px
+  dmin = 8;
+  for (let j = 0; j < 3; j++) {
+    const a = vs[j], b = vs[(j + 1) % 3], [ax, ay] = naTela(a, r), [bx, by] = naTela(b, r);
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; if (L < 1) continue;
+    const s = Math.max(0, Math.min(1, ((e.clientX - ax) * dx + (e.clientY - ay) * dy) / L));
+    const d = Math.hypot(ax + s * dx - e.clientX, ay + s * dy - e.clientY);
+    if (d < dmin && arestaReal(geo, t, j)) { dmin = d; melhor = { p: a.clone().lerp(b, s), tipo: 'aresta' }; }
+  }
+  return melhor ?? { p: hit.point.clone(), tipo: 'face' };
+}
+function desenharMT() {
+  limparLinhaMT();
+  if (!MT?.p1) { rotuloMT.hidden = true; return; }
+  const a = MT.p1, b = MT.p2 ?? MT.p1;
+  const lin = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: 0xd81b60, depthTest: false }));
+  lin.renderOrder = 61; MT.grupo.add(lin);
+  // as três pernas (X, Y, Z) tracejadas, para ver o caminho
+  const c1 = new V3(b.x, a.y, a.z), c2 = new V3(b.x, b.y, a.z);
+  for (const [p, q, cor] of [[a, c1, 0xe53935], [c1, c2, 0x43a047], [c2, b, 0x1e88e5]]) {
+    if (p.distanceTo(q) < 1e-6) continue;
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineDashedMaterial({ color: cor, dashSize: 1, gapSize: 0.8, depthTest: false }));
+    l.computeLineDistances(); l.renderOrder = 60; MT.grupo.add(l);
+  }
+  if (!MT.p2) { rotuloMT.hidden = true; return; }
+  const d = b.clone().sub(a);
+  MT.txt = tt`Distância ${fmt(d.length(), 2)} mm` + ` (X ${fmt(Math.abs(d.x), 2)} · Y ${fmt(Math.abs(d.y), 2)} · Z ${fmt(Math.abs(d.z), 2)})`;
+  rotuloMT.textContent = MT.txt; rotuloMT.hidden = false;
+}
+function posicionarRotuloMT() {
+  if (!MT) return;
+  const r = renderer.domElement.getBoundingClientRect(), v = vista.getBoundingClientRect();
+  if (MT.p1 && MT.p2 && !rotuloMT.hidden) {
+    const [x, y] = naTela(MT.p1.clone().add(MT.p2).multiplyScalar(0.5), r);
+    rotuloMT.style.left = (x - v.left) + 'px'; rotuloMT.style.top = (y - v.top - 8) + 'px';
+  }
+  if (MT.marca) { const [x, y] = naTela(MT.marca.p, r); marcaMT.style.left = (x - v.left) + 'px'; marcaMT.style.top = (y - v.top) + 'px'; }
+}
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!MT || e.buttons) return;
+  const q = pontoMT(e);
+  MT.marca = q; marcaMT.hidden = !q; if (q) marcaMT.className = q.tipo;
+  if (MT.p1 && !MT.fixo && q) { MT.p2 = q.p; desenharMT(); }
+  desenhar();
+});
+function clicarMT(e) {
+  const q = pontoMT(e);
+  if (!q) return false;
+  if (!MT.p1 || MT.fixo) { MT.p1 = q.p; MT.p2 = null; MT.fixo = false; desenharMT(); mensagem(tr('Trena: agora clique no segundo ponto.')); }
+  else { MT.p2 = q.p; MT.fixo = true; desenharMT(); mensagem(MT.txt + ' — ' + tr('clique de novo para outra medida.')); }
+  desenhar();
+  return true;
+}
 // Antes de criar uma peça nova: encerra a operação aberta e volta o gizmo para mover
 function novaPecaPreparar() {
   encerrarModos();
@@ -492,6 +592,7 @@ function encerrarModos(manter = null) {
   if (AL && manter !== 'AL') sairAlinhar();
   if (FM && manter !== 'FM') sairFM();
   if (MF && manter !== 'MF') sairMF();
+  if (MT && manter !== 'MT') sairMT();
   if (ALN && manter !== 'ALN') sairAlinharObj();
   if (ESP && manter !== 'ESP') sairEspelhar();
   if (AF && manter !== 'AF') sairAplicarFace();
@@ -1530,7 +1631,7 @@ const eixoV = i => new V3(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0);
 const objIdentidade = new THREE.Object3D(); objIdentidade.updateMatrixWorld(true);
 function idsEscalaveis() { return E.sel.filter(id => malhas.has(id) && !malhas.get(id).userData.erro && !juncaoAtiva(noPorId(id))); }
 function alvoAlcas() {
-  if (MA || ME || JF || AL || FM || MF || ALN || ESP || E.escolhendoPonto) return null;
+  if (MA || ME || JF || AL || FM || MF || MT || ALN || ESP || E.escolhendoPonto) return null;
   if (E.sel.length > 1) {
     const ids = idsEscalaveis(); if (ids.length < 2) return null;
     const b = new THREE.Box3(); for (const id of ids) b.union(caixaDe(id));
@@ -2090,7 +2191,7 @@ function painelAlinhar() {
 const retSel = el('div', { id: 'ret-sel', hidden: true }); vista.appendChild(retSel);
 let caixaSel = null;
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || MA || JF || AL || FM || MF || ALN || ESP || E.escolhendoPonto || deslize || arrasteAlca) return;
+  if (e.button !== 0 || MA || JF || AL || FM || MF || MT || ALN || ESP || E.escolhendoPonto || deslize || arrasteAlca) return;
   if (gizmo.object && gizmo.axis !== null) return;
   if (!ME && raioDoMouse(e).intersectObjects([...malhas.values()], false).length) return;
   caixaSel = { x0: e.clientX, y0: e.clientY, ativo: false };
@@ -3150,7 +3251,7 @@ function desenharAreaFuros() {
 // a câmera atualiza a matriz dela só na hora de desenhar a cena; as cotas (que ficam na página, por cima
 // da vista) são posicionadas antes disso e usavam a posição do quadro anterior: ao girar a vista elas
 // "pulavam" um passo atrás. Agora a matriz é atualizada primeiro.
-function desenhar() { camera.updateMatrixWorld(); ajustarMesaPorBaixo(); if (typeof atualizarSetaZ === 'function') try { atualizarSetaZ(); } catch {} if (ESP && grupoEspelho.children.length) escalarSetasEspelho(); if (window.__alcasOk) { atualizarAlcas(); atualizarCotas(); } if (ALN && grupoPontosAln.children.length) escalarPontosAlinhar(); if (MF?.res) posicionarRotuloMF(); renderer.render(cena, camera); try { desenharAreaFuros(); } catch (e) { console.warn(e); } }
+function desenhar() { camera.updateMatrixWorld(); ajustarMesaPorBaixo(); if (typeof atualizarSetaZ === 'function') try { atualizarSetaZ(); } catch {} if (ESP && grupoEspelho.children.length) escalarSetasEspelho(); if (window.__alcasOk) { atualizarAlcas(); atualizarCotas(); } if (ALN && grupoPontosAln.children.length) escalarPontosAlinhar(); if (MF?.res) posicionarRotuloMF(); if (MT) posicionarRotuloMT(); renderer.render(cena, camera); try { desenharAreaFuros(); } catch (e) { console.warn(e); } }
 new ResizeObserver(() => {
   const { clientWidth: w, clientHeight: h } = vista;
   renderer.setSize(w, h); for (const m of Object.values(MAT)) m.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); desenhar();
@@ -3456,10 +3557,10 @@ function atualizarVisual() {
   pivoDaSelecao();
   const prim = malhas.get(E.sel[E.sel.length - 1]);
   const preso = E.sel.length === 1 && juncaoAtiva(noPorId(E.sel[0]));
-  if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && E.modoGizmo === 'girar') { posicionarAjudanteGiro(); gizmo.attach(ajudanteGiro); }
+  if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !MT && !ALN && !ESP && E.modoGizmo === 'girar') { posicionarAjudanteGiro(); gizmo.attach(ajudanteGiro); }
   else if (AF) gizmo.detach();
-  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !preso && moverPeca) gizmo.detach(); // move arrastando a peça
-  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !preso) { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setSize(0.9); gizmo.attach(prim); } // o gizmo de mover tem sempre o tamanho padrão
+  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !MT && !ALN && !ESP && !preso && moverPeca) gizmo.detach(); // move arrastando a peça
+  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !MT && !ALN && !ESP && !preso) { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setSize(0.9); gizmo.attach(prim); } // o gizmo de mover tem sempre o tamanho padrão
   else if (!ME) gizmo.detach();
   atualizarMarcador();
   desenhar();
@@ -3536,7 +3637,7 @@ const setaZ = new THREE.Group();
   const pega = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); pega.position.z = 0.6; // área de pegar maior
   setaZ.add(haste, ponta, pega); setaZ.traverse(o => { o.renderOrder = 60; }); setaZ.visible = false; cena.add(setaZ);
 }
-const podeMoverPeca = () => moverPeca && E.modoGizmo === 'mover' && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !AF && !TX && !E.escolhendoPonto;
+const podeMoverPeca = () => moverPeca && E.modoGizmo === 'mover' && !MA && !ME && !JF && !AL && !FM && !MF && !MT && !ALN && !ESP && !AF && !TX && !E.escolhendoPonto;
 function atualizarSetaZ() {
   const ver = podeMoverPeca() && E.sel.length > 0 && !(E.sel.length === 1 && juncaoAtiva(noPorId(E.sel[0])));
   setaZ.visible = ver;
@@ -3645,7 +3746,7 @@ window.addEventListener('pointerup', e => {
 
 renderer.domElement.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
-  toque = { x: e.clientX, y: e.clientY, noGizmo: gizmo.axis !== null && !!gizmo.object && !E.escolhendoPonto && !MA && !JF && !AL && !FM && !MF && !ALN };
+  toque = { x: e.clientX, y: e.clientY, noGizmo: gizmo.axis !== null && !!gizmo.object && !E.escolhendoPonto && !MA && !JF && !AL && !FM && !MF && !MT && !ALN };
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (e.button !== 0 || !toque) return;
@@ -3670,6 +3771,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   else if (AL) { if (linhaSobMouse(e)) { clicarAlinhar(e); return; } sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); }
   else if (FM) { if (faceSobMouse(e, E.sel.map(id => malhas.get(id)).filter(Boolean))) { clicarFM(e); return; } sairFM(); mensagem(tr('Face na mesa cancelado.')); }
   else if (MF) { if (clicarMF(e)) return; sairMF(); mensagem(tr('Medir face concluído.')); }
+  else if (MT) { clicarMT(e); return; }
   else if (ALN) { if (pontoAlinharSob(e) || (hit && E.sel.includes(hit.object.userData.id))) { clicarALN(e); return; } sairAlinharObj(); mensagem(tr('Alinhar concluído.')); }
   else if (ESP) { if (setaEspelhoSob(e)) { clicarESP(e); return; } sairEspelhar(); mensagem(tr('Espelhar concluído.')); }
   else if (AF) { clicarAF(e); return; }
@@ -5223,6 +5325,7 @@ const comandos = {
   juntarFaces: () => (JF ? sairJF() : entrarJF(false)),
   faceNaMesa: () => (FM ? sairFM() : entrarFM()),
   medirFace: () => (MF ? sairMF() : entrarMF()),
+  trena: () => (MT ? sairMT() : entrarMT()),
   soltarJuncao: () => {
     const presos = selecionados().filter(n => n.juncao);
     if (!presos.length) return mensagem(tr('Nenhuma peça selecionada está presa por junção.'));
@@ -5250,7 +5353,7 @@ const comandos = {
   recarregarPlugins: async () => { await carregarPlugins(); await carregarPecas(); }, abrirPastaPlugins: () => anvil.abrirPastaPlugins(),
 };
 const CMD_NEUTROS = new Set(['vistaIso', 'vistaTopo', 'vistaFrente', 'vistaDireita', 'ajustar', 'verTriangulos', 'ajuda', 'sobre', 'guiaIA', 'idiomaPt', 'idiomaEn', 'salvar', 'salvarComo', 'exportarStl', 'exportarStlPorObjeto', 'abrirPastaPlugins', 'abrirPastaPecas']);
-const CMD_MODO = { juntarFaces: 'JF', faceNaMesa: 'FM', medirFace: 'MF', alinhar: 'ALN', espelharModo: 'ESP' };
+const CMD_MODO = { juntarFaces: 'JF', faceNaMesa: 'FM', medirFace: 'MF', trena: 'MT', alinhar: 'ALN', espelharModo: 'ESP' };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (!b) return;
   if (!CMD_NEUTROS.has(b.dataset.cmd)) encerrarModos(CMD_MODO[b.dataset.cmd] ?? null);
@@ -5268,9 +5371,9 @@ document.addEventListener('keydown', e => {
     c && k === 'e' ? exportarStl : c && e.shiftKey && k === 'z' ? comandos.refazer : c && k === 'z' ? comandos.desfazer : c && k === 'y' ? comandos.refazer :
     c && k === 'd' ? duplicar : c && e.shiftKey && k === 'g' ? desagrupar : c && k === 'g' ? agrupar :
     c && k === 'c' ? copiar : c && k === 'v' ? colar : c && k === 'x' ? recortar : c && k === 'a' ? () => { E.sel = E.doc.objetos.map(o => o.id); atualizarVisual(); montarPainel(); } :
-    c && k === 'i' ? importarStl : !c && k === 'r' ? comandos.alternarGizmo : !c && e.shiftKey && k === 'j' ? comandos.soltarJuncao : !c && k === 'b' ? comandos.faceNaMesa : !c && k === 'd' ? comandos.medirFace : !c && k === 'l' ? comandos.alinhar : !c && k === 'm' ? comandos.espelharModo : c && k === 'k' ? consolidar : !c && k === 'j' ? () => { if (!e.repeat) entrarJF(true); } : !c && k === 't' ? comandos.verTriangulos :
+    c && k === 'i' ? importarStl : !c && k === 'r' ? comandos.alternarGizmo : !c && e.shiftKey && k === 'j' ? comandos.soltarJuncao : !c && k === 'b' ? comandos.faceNaMesa : !c && k === 'd' ? comandos.medirFace : !c && k === 'n' ? comandos.trena : !c && k === 'l' ? comandos.alinhar : !c && k === 'm' ? comandos.espelharModo : c && k === 'k' ? consolidar : !c && k === 'j' ? () => { if (!e.repeat) entrarJF(true); } : !c && k === 't' ? comandos.verTriangulos :
     k === 'enter' && AL ? sairAlinhar : k === 'enter' && MA ? aplicarModoAresta : k === 'delete' && ME ? apagarSelecaoME : k === 'delete' && !MA ? excluir : !c && k === 'h' ? alternarFuro : !c && k === 'f' ? () => enquadrar() : k === 'home' ? () => enquadrar('iso') :
-    k === 'escape' ? () => { if (menuAberto) fecharMenu(); else if (E.escolhendoPonto) cancelarEscolha(); else if (FM) { sairFM(); mensagem(tr('Face na mesa cancelado.')); } else if (MF) { sairMF(); mensagem(tr('Medir face concluído.')); } else if (ALN) sairAlinharObj(); else if (ESP) sairEspelhar(); else if (AF) { sairAplicarFace(); mensagem(tr('Aplicar na face cancelado.')); } else if (TX) { sairTextura(); mensagem(tr('Textura cancelada.')); } else if (AL) { sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); } else if (JF) { sairJF(); mensagem(tr('Juntar faces cancelado.')); } else if (MA) sairModoAresta(); else if (ME) sairME(); else { E.sel = []; atualizarVisual(); montarPainel(); } } :
+    k === 'escape' ? () => { if (menuAberto) fecharMenu(); else if (E.escolhendoPonto) cancelarEscolha(); else if (FM) { sairFM(); mensagem(tr('Face na mesa cancelado.')); } else if (MF) { sairMF(); mensagem(tr('Medir face concluído.')); } else if (MT) { sairMT(); mensagem(tr('Trena concluída.')); } else if (ALN) sairAlinharObj(); else if (ESP) sairEspelhar(); else if (AF) { sairAplicarFace(); mensagem(tr('Aplicar na face cancelado.')); } else if (TX) { sairTextura(); mensagem(tr('Textura cancelada.')); } else if (AL) { sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); } else if (JF) { sairJF(); mensagem(tr('Juntar faces cancelado.')); } else if (MA) sairModoAresta(); else if (ME) sairME(); else { E.sel = []; atualizarVisual(); montarPainel(); } } :
     k === 'arrowleft' ? () => teclaSeta(e, -1, 0, 0) : k === 'arrowright' ? () => teclaSeta(e, 1, 0, 0) :
     c && k === 'arrowup' ? () => teclaSeta(e, 0, 0, 1) : c && k === 'arrowdown' ? () => teclaSeta(e, 0, 0, -1) :
     k === 'arrowup' ? () => teclaSeta(e, 0, 1, 0) : k === 'arrowdown' ? () => teclaSeta(e, 0, -1, 0) : null);
