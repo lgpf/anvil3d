@@ -167,7 +167,7 @@
 <section id="girar">
   <h2>Girar e pivô</h2>
   <h3>Girar pelo gizmo</h3>
-  <p>Clique de novo na peça já selecionada (ou aperte <kbd>R</kbd>, ou o botão <b>✥ Mover / ⟳ Girar</b>) para trocar as setas pelos <b>anéis de giro</b>; clique outra vez para voltar a mover. Durante o giro, a etiqueta mostra o ângulo do anel usado (por exemplo, <b>Z +34,4°</b>); no giro livre (esfera ou anel de tela) mostra os três: <b>X, Y e Z</b>. Os anéis ficam em volta da peça, com tamanho limitado em peças grandes, no <b>pivô escolhido no painel</b> (padrão: <b>centro da caixa</b> da peça; o marcador amarelo mostra onde) e arrastar um anel gira a peça em torno dele; arrastando com o mouse <b>dentro do anel</b>, o giro anda em <b>passos de 22,5°</b> (22,5°, 45°, 67,5°, 90°…) — também no giro livre pela esfera do meio e pelo anel amarelo; <b>fora do anel</b>, respeita o <b>Passo de giro</b> da barra de status (livre, por padrão). A etiqueta acima da peça mostra o ângulo. Com várias peças selecionadas, todas giram juntas.</p>
+  <p>Clique de novo na peça já selecionada (ou aperte <kbd>R</kbd>, ou o botão <b>✥ Mover / ⟳ Girar</b>) para trocar as setas pelos <b>anéis de giro</b>; clique outra vez para voltar a mover. Durante o giro, a etiqueta mostra o ângulo do anel usado (por exemplo, <b>Z +34,4°</b>); no giro livre (esfera ou anel de tela) mostra os três: <b>X, Y e Z</b>. Os anéis ficam em volta da peça, com tamanho limitado em peças grandes, no <b>pivô escolhido no painel</b> (padrão: <b>centro da caixa</b> da peça; o marcador amarelo mostra onde) e arrastar um anel gira a peça em torno dele; arrastando com o mouse <b>dentro do anel</b>, o giro anda no <b>Passo de giro</b> escolhido na barra de status (15°, por padrão) — também no giro livre pela esfera do meio e pelo anel amarelo; <b>fora do anel</b>, o giro é <b>livre</b>. A etiqueta acima da peça mostra o ângulo. Com várias peças selecionadas, todas giram juntas.</p>
   <h3>Rotação absoluta</h3>
   <p>Mostra e define os ângulos X, Y e Z (uma casa decimal) em torno da origem do objeto.</p>
   <h3>Girar em torno de um ponto</h3>
@@ -186,6 +186,11 @@
 <section id="facemesa">
   <h2>Face na mesa</h2>
   <p>Para apoiar a peça no plano por uma face específica (a mais larga, para imprimir sem suporte, por exemplo): selecione a peça, clique em <b>Face na mesa</b> (ou <kbd>B</kbd>), passe o mouse sobre ela (a face acende em amarelo) e clique na face escolhida. A peça gira para essa face ficar virada para baixo e desce até encostar em Z = 0. Com várias peças selecionadas, todas giram e descem juntas. Depois do clique aparece uma <b>prévia</b>, e no painel dá para ajustar enquanto vê o resultado: <b>Giro</b> (em volta da face), <b>Tamanho</b>, <b>Afundar</b> (quanto a peça entra na superfície) e o <b>Modo</b>: <b>Acompanhar a curva</b> (cilindros, cúpulas, rampas), <b>Suavizar</b> (ignora dobras pequenas — bom para toroides e malhas importadas) <b>Projetar reto</b> (a peça fica plana e só encosta) ou <b>Dobrar nas arestas</b> (para peças de faces planas, como a estrela, o icosaedro e caixas: o texto anda pela superfície como um adesivo, dobrando de uma face para a outra, e cada letra vai inteira e em pé na face onde cai). Numa face em pé ou inclinada, o texto começa <b>nivelado</b> (na horizontal); o Giro gira a partir daí. Se a área for curva demais para o tamanho, ou se no "Dobrar nas arestas" o texto passar por um canto para dentro (onde as letras podem se atravessar), aparece um aviso. Dá para aplicar também na parede de dentro de tubos e furos, e um texto que passa da borda da superfície continua a curva em vez de pular para outra parede. Clicar em outro ponto muda o lugar; <b>Aplicar</b> confirma; <b>Cancelar</b> ou <kbd>Esc</kbd> desiste sem mudar nada.</p>
+</section>
+
+<section id="medirface">
+  <h2>Medir face</h2>
+  <p>Clique em <b>Medir</b> (ou <kbd>D</kbd>) e passe o mouse sobre qualquer peça: a face sob o mouse acende. Clique nela para ver as medidas numa etiqueta (que também aparece na barra de status). Numa <b>face plana</b>, aparecem as duas medidas da face (por exemplo, <b>largura 20 × altura 10 mm</b>), com um contorno em volta dela. Os nomes são os do painel (largura = X, profundidade = Y, altura = Z) e seguem os eixos da própria peça, mesmo girada. Se a face não é um retângulo (um triângulo, um trapézio), cada lado do contorno ganha a sua medida. Numa face inclinada aparece também a <b>inclinação</b> em relação à mesa (e à base da peça, se ela estiver girada). Numa <b>superfície curva</b> (a lateral de um cilindro, uma esfera, um fillet), o trecho liso inteiro é medido em largura, profundidade e altura. Clique em outra face para medir de novo; <kbd>Esc</kbd> ou um clique fora das peças sai.</p>
 </section>
 
 <section id="espelhar">
@@ -401,7 +406,7 @@
 <section id="ajustes">
   <h2>Ajustes da barra de status</h2>
   <p><b>Passo de movimento</b>: o encaixe ao arrastar e ao mover pelas setas do teclado (livre, 0,1 a 10 mm).</p>
-  <p><b>Passo de giro</b>: o encaixe do giro pelos anéis do gizmo (livre, 1° a 90°).</p>
+  <p><b>Passo de giro</b>: o encaixe do giro pelos anéis do gizmo, com o mouse dentro do anel (livre, 1° a 90°); fora do anel o giro é sempre livre.</p>
   <p><b>Resolução de curvas</b>: quantos segmentos têm cilindros, esferas e arcos. <i>Rascunho</i> é mais rápido para montar; <i>fina</i> dá superfícies mais lisas no STL. Formas com número de lados definido não mudam.</p>
   <p>Esses ajustes ficam guardados entre uma sessão e outra.</p>
 </section>
@@ -427,6 +432,7 @@
     <tr><td><kbd>H</kbd></td><td>Alternar sólido/furo</td></tr>
     <tr><td><kbd>J</kbd> / <kbd>Shift</kbd>+<kbd>J</kbd></td><td>Juntar faces / soltar junção</td></tr>
     <tr><td><kbd>B</kbd></td><td>Face na mesa</td></tr>
+    <tr><td><kbd>D</kbd></td><td>Medir face</td></tr>
     <tr><td><kbd>R</kbd></td><td>Gizmo: alternar mover e girar</td></tr>
     <tr><td><kbd>L</kbd></td><td>Alinhar</td></tr>
     <tr><td><kbd>M</kbd></td><td>Espelhar</td></tr>

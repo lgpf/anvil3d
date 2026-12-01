@@ -320,3 +320,32 @@ input.cota.proporcional { outline-color: #2a7fd4; }
 /* arrastando uma forma da lista: cursor de "pegar" em toda a janela */
 body.arrastando-forma, body.arrastando-forma * { cursor: grabbing !important; user-select: none !important; }
 body.cursor-oculto, body.cursor-oculto * { cursor: none !important; }
+/* lista de formas: clicar numa forma não deixa moldura de foco nela (ficava marcada e com a moldura cortada);
+   pelo teclado (Tab) a moldura aparece, por dentro do botão */
+.forma:focus:not(:focus-visible) { outline: none; }
+.forma:focus-visible { outline: 2px solid var(--azul); outline-offset: -2px; }
+#cota-face {
+  position: absolute; transform: translate(-50%, -100%); pointer-events: none; z-index: 5;
+  background: #00838f; color: #fff; border-radius: 3px; padding: 3px 9px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+#cota-face[hidden] { display: none; }
+/* marcador do cursor durante o giro pelo gizmo (o cursor de verdade fica escondido):
+   bolinha cheia = dentro do anel, giro no passo; anel vazado = fora, giro livre */
+#cursor-giro {
+  position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  border: 2px solid #1e2a30; background: transparent; pointer-events: none; z-index: 6;
+  box-shadow: 0 0 0 1px #fff;
+}
+#cursor-giro.dentro { background: #ffd400; }
+#cursor-giro::after {
+  content: attr(data-txt); position: absolute; left: 14px; top: -16px; white-space: nowrap;
+  background: #1e2a30; color: #fff; font-size: 11px; padding: 1px 5px; border-radius: 3px;
+}
+#cursor-giro.dentro::after { background: #8a6d00; }
+#cursor-giro[hidden] { display: none; }
+.cota-face-lado {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 5;
+  background: #00838f; color: #fff; border-radius: 3px; padding: 2px 7px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}

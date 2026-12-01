@@ -168,7 +168,7 @@
 <section id="girar">
   <h2>Rotating and pivot</h2>
   <h3>Rotating with the gizmo</h3>
-  <p>Click the already selected part again (or press <kbd>R</kbd>, or the <b>✥ Move / ⟳ Rotate</b> button) to swap the arrows for the <b>rotation rings</b>; click again to go back to moving. While rotating, the label shows the angle of the ring in use (for example, <b>Z +34.4°</b>); in free rotation (sphere or screen ring) it shows all three: <b>X, Y and Z</b>. The rings sit around the part, with a limited size on large parts, on the <b>pivot chosen in the panel</b> (default: the part's <b>bounding box center</b>; the yellow marker shows where) and dragging a ring rotates the part around it; dragging with the mouse <b>inside the ring</b>, the rotation snaps in <b>22.5° steps</b> (22.5°, 45°, 67.5°, 90°…) — also in free rotation with the middle sphere and the yellow ring; <b>outside the ring</b>, it follows the <b>Rotation step</b> in the status bar (free by default). The label above the part shows the angle. With several parts selected, they all rotate together.</p>
+  <p>Click the already selected part again (or press <kbd>R</kbd>, or the <b>✥ Move / ⟳ Rotate</b> button) to swap the arrows for the <b>rotation rings</b>; click again to go back to moving. While rotating, the label shows the angle of the ring in use (for example, <b>Z +34.4°</b>); in free rotation (sphere or screen ring) it shows all three: <b>X, Y and Z</b>. The rings sit around the part, with a limited size on large parts, on the <b>pivot chosen in the panel</b> (default: the part's <b>bounding box center</b>; the yellow marker shows where) and dragging a ring rotates the part around it; dragging with the mouse <b>inside the ring</b>, the rotation snaps to the <b>Rotation step</b> chosen in the status bar (15° by default) — also in free rotation with the middle sphere and the yellow ring; <b>outside the ring</b>, rotation is <b>free</b>. The label above the part shows the angle. With several parts selected, they all rotate together.</p>
   <h3>Absolute rotation</h3>
   <p>Shows and sets the X, Y and Z angles (one decimal place) around the object's origin.</p>
   <h3>Rotate around a point</h3>
@@ -187,6 +187,11 @@
 <section id="facemesa">
   <h2>Face to bed</h2>
   <p>To rest the part on the bed by a specific face (the widest one, to print without supports, for example): select the part, click <b>Face to bed</b> (or <kbd>B</kbd>), hover over it (the face lights up in yellow) and click the chosen face. The part rotates so that face points down and lowers until it touches Z = 0. With several parts selected, they all rotate and lower together. After the click a <b>preview</b> appears, and in the panel you can adjust while watching the result: <b>Rotation</b> (around the face), <b>Size</b>, <b>Sink</b> (how much the part goes into the surface) and the <b>Mode</b>: <b>Follow the curve</b> (cylinders, domes, ramps), <b>Smooth</b> (ignores small folds — good for tori and imported meshes) <b>Project straight</b> (the part stays flat and just touches) or <b>Fold over edges</b> (for flat-faced parts such as the star, the icosahedron and boxes: the text runs over the surface like a sticker, folding from one face to the next, and each letter goes whole and upright on the face where it lands). On a standing or tilted face the text starts <b>level</b> (horizontal); Rotation turns it from there. If the area is too curved for the size, or if with "Fold over edges" the text runs into an inside corner (where letters may overlap), a warning appears. You can also apply on the inner wall of tubes and holes, and a text that goes past the edge of the surface continues the curve instead of jumping to another wall. Clicking another point moves it; <b>Apply</b> confirms; <b>Cancel</b> or <kbd>Esc</kbd> gives up without changing anything.</p>
+</section>
+
+<section id="medirface">
+  <h2>Measure face</h2>
+  <p>Click <b>Measure</b> (or <kbd>D</kbd>) and hover over any part: the face under the mouse lights up. Click it to see its measurements in a label (also shown in the status bar). On a <b>flat face</b> you get the face's two measurements (for example, <b>width 20 × height 10 mm</b>), with an outline around it. The names are the panel's (width = X, depth = Y, height = Z) and follow the part's own axes, even when it is rotated. If the face is not a rectangle (a triangle, a trapezoid), each side of the outline gets its own measurement. On a tilted face the <b>slope</b> from the bed (and from the part's base, if it is rotated) is shown too. On a <b>curved surface</b> (the side of a cylinder, a sphere, a fillet), the whole smooth patch is measured in width, depth and height. Click another face to measure again; <kbd>Esc</kbd> or a click away from the parts exits.</p>
 </section>
 
 <section id="espelhar">
@@ -402,7 +407,7 @@
 <section id="ajustes">
   <h2>Status bar settings</h2>
   <p><b>Move step</b>: the snap when dragging and when moving with the keyboard arrows (free, 0.1 to 10 mm).</p>
-  <p><b>Rotation step</b>: the snap when rotating with the gizmo rings (free, 1° to 90°).</p>
+  <p><b>Rotation step</b>: the snap when rotating with the gizmo rings with the mouse inside the ring (free, 1° to 90°); outside the ring rotation is always free.</p>
   <p><b>Curve resolution</b>: how many segments cylinders, spheres and arcs have. <i>Draft</i> is faster while modeling; <i>fine</i> gives smoother surfaces in the STL. Shapes with a set number of sides do not change.</p>
   <p>These settings are kept from one session to the next.</p>
 </section>
@@ -428,6 +433,7 @@
     <tr><td><kbd>H</kbd></td><td>Toggle solid/hole</td></tr>
     <tr><td><kbd>J</kbd> / <kbd>Shift</kbd>+<kbd>J</kbd></td><td>Join faces / release joint</td></tr>
     <tr><td><kbd>B</kbd></td><td>Face to bed</td></tr>
+    <tr><td><kbd>D</kbd></td><td>Measure face</td></tr>
     <tr><td><kbd>R</kbd></td><td>Gizmo: toggle move and rotate</td></tr>
     <tr><td><kbd>L</kbd></td><td>Align</td></tr>
     <tr><td><kbd>M</kbd></td><td>Mirror</td></tr>

@@ -238,7 +238,7 @@ gizmo.getHelper().traverse(o => { o.renderOrder = 1000; });
 for (const h of gizmo._gizmo?.helper?.rotate?.children ?? []) if (h.name === 'AXIS' && h.material) { h.material = h.material.clone(); h.material.visible = false; }
 gizmo.addEventListener('change', desenhar);
 // girando ou movendo pelo gizmo o cursor some (a peça é que mostra onde está); volta ao soltar
-gizmo.addEventListener('dragging-changed', e => { orbita.enabled = !e.value; document.body.classList.toggle('cursor-oculto', !!e.value); });
+gizmo.addEventListener('dragging-changed', e => { orbita.enabled = !e.value; document.body.classList.toggle('cursor-oculto', !!e.value); if (!e.value && typeof cursorGiro !== 'undefined') cursorGiro.hidden = true; });
 // segurança: se um arraste não recebeu o "soltar" (botão solto fora da janela, troca de janela com
 // Alt+Tab…), a vista ficava travada — sem zoom pela roda e sem girar. Qualquer novo clique, a roda ou
 // a janela perdendo o foco religam a órbita quando nada está sendo arrastado.
@@ -298,6 +298,186 @@ const MA_ultimaMedida = {};
 function limparGrupoArestas() {
   for (const o of [...grupoArestas.children]) { o.geometry.dispose(); grupoArestas.remove(o); }
 }
+// ---------- Medir face (D): clique numa face de qualquer peça e veja as medidas dela ----------
+// Face plana: as duas medidas no plano da face (alinhadas aos eixos da própria peça, mesmo girada), a área
+// e a altura em Z. Superfície curva (cilindro, esfera, fillet): o trecho liso inteiro, medido nos eixos da peça.
+const matMedir = new THREE.MeshBasicMaterial({ color: 0x00b8d4, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+const matMedirHover = new THREE.MeshBasicMaterial({ color: 0x00b8d4, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+const rotuloMF = el('div', { id: 'cota-face', hidden: true }); vista.appendChild(rotuloMF);
+function entrarMF() {
+  encerrarModos('MF');
+  if (MF) return;
+  MF = { hover: null, res: null, grupo: new THREE.Group() };
+  cena.add(MF.grupo); gizmo.detach(); vista.classList.add('escolhendo'); desenhar();
+  mensagem(tr('Medir face: clique numa face de qualquer peça para ver as medidas dela. Esc sai.'));
+}
+function sairMF() {
+  if (!MF) return;
+  limparHoverMF(); limparResMF(); cena.remove(MF.grupo);
+  MF = null; vista.classList.remove('escolhendo'); atualizarVisual();
+}
+function limparHoverMF() { if (MF?.hover) { MF.hover.parent?.remove(MF.hover); MF.hover.geometry.dispose(); MF.hover = null; MF.chave = null; } }
+function limparResMF() {
+  if (!MF) return;
+  for (const o of [...MF.grupo.children]) { MF.grupo.remove(o); o.geometry?.dispose(); }
+  if (MF.res?.malhaFace) { MF.res.malhaFace.parent?.remove(MF.res.malhaFace); MF.res.malhaFace.geometry.dispose(); }
+  MF.res?.els?.forEach(d => d.remove());
+  MF.res = null; rotuloMF.hidden = true;
+}
+const alvosMF = () => [...malhas.values()].filter(m => m.visible);
+// Triângulos da face sob o mouse: a região plana; se ela é só uma faceta de superfície curva (até 2 triângulos),
+// junta as facetas vizinhas pequenas enquanto a superfície continua lisa (menos de 30° entre vizinhas)
+function trisMF(f) {
+  const reg = regioesDe(f.malha), tris = f.regiao.tris;
+  if (tris.length > 2) return { tris, plana: true };
+  const geo = f.malha.geometry, p = geo.attributes.position.array, viz = vizinhosTri(geo), na = new V3(), nb = new V3();
+  const visto = new Set(tris), fila = [...tris], out = [];
+  while (fila.length && out.length < 50000) {
+    const t = fila.pop(); out.push(t); normalTri(p, t, na);
+    for (const v of viz[t]) {
+      if (visto.has(v)) continue; visto.add(v);
+      if (reg.regioes[reg.rotulo[v]].tris.length <= 2 && normalTri(p, v, nb).dot(na) > 0.866) fila.push(v);
+    }
+  }
+  return { tris: out, plana: out.length === tris.length };
+}
+// Contorno de fora de uma região plana (pontos no mundo, já em ordem), com os lados retos juntados:
+// as arestas usadas por um triângulo só da região formam as bordas; a volta mais longa é o contorno de fora
+function contornoMF(pts) {
+  const q = p => `${Math.round(p.x * 1e3)},${Math.round(p.y * 1e3)},${Math.round(p.z * 1e3)}`;
+  const uso = new Map();
+  for (let i = 0; i < pts.length; i += 3) for (let j = 0; j < 3; j++) {
+    const a = pts[i + j], b = pts[i + (j + 1) % 3], ka = q(a), kb = q(b), k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+    const o = uso.get(k); if (o) o.n++; else uso.set(k, { n: 1, a, b, ka, kb });
+  }
+  const saidas = new Map();
+  for (const e of uso.values()) if (e.n === 1) {
+    (saidas.get(e.ka) ?? saidas.set(e.ka, []).get(e.ka)).push(e);
+    (saidas.get(e.kb) ?? saidas.set(e.kb, []).get(e.kb)).push(e);
+  }
+  const usada = new Set(), voltas = [];
+  for (const e0 of new Set([...saidas.values()].flat())) {
+    if (usada.has(e0)) continue;
+    const volta = [e0.a]; let k = e0.kb, p = e0.b, e = e0; usada.add(e0);
+    while (volta.length < 5000) {
+      volta.push(p);
+      const prox = (saidas.get(k) ?? []).find(x => !usada.has(x)); if (!prox) break;
+      usada.add(prox); e = prox;
+      if (prox.ka === k) { k = prox.kb; p = prox.b; } else { k = prox.ka; p = prox.a; }
+    }
+    if (q(volta[volta.length - 1]) === q(volta[0])) volta.pop();
+    voltas.push(volta);
+  }
+  const perim = v => v.reduce((s, p, i) => s + p.distanceTo(v[(i + 1) % v.length]), 0);
+  const fora = voltas.sort((x, y) => perim(y) - perim(x))[0] ?? [];
+  // junta vértices no meio de lados retos
+  const lim = [];
+  for (let i = 0; i < fora.length; i++) {
+    const a = fora[(i - 1 + fora.length) % fora.length], b = fora[i], c = fora[(i + 1) % fora.length];
+    const d1 = b.clone().sub(a), d2 = c.clone().sub(b);
+    if (d1.length() < 1e-6 || d2.length() < 1e-6 || d1.normalize().dot(d2.normalize()) < 0.99995) lim.push(b);
+  }
+  return lim;
+}
+function malhaDeTris(malha, tris, mat) {
+  const pos = malha.geometry.attributes.position.array, p = new Float32Array(tris.length * 9);
+  tris.forEach((t, k) => p.set(pos.subarray(t * 9, t * 9 + 9), k * 9));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const m = new THREE.Mesh(g, mat); m.renderOrder = 31; malha.add(m);
+  return m;
+}
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!MF || e.buttons) return;
+  const f = faceSobMouse(e, alvosMF());
+  const chave = f ? f.id + ':' + f.regiao.tris[0] : null;
+  if (chave === MF.chave) return;
+  limparHoverMF(); MF.chave = chave;
+  if (f) MF.hover = malhaDeTris(f.malha, trisMF(f).tris, matMedirHover);
+  desenhar();
+});
+function clicarMF(e) {
+  const f = faceSobMouse(e, alvosMF());
+  if (!f) return false;
+  limparResMF();
+  const { tris, plana } = trisMF(f), malha = f.malha;
+  malha.updateMatrixWorld(true);
+  const M = malha.matrixWorld, pos = malha.geometry.attributes.position.array;
+  // eixos da própria peça, no mundo (a medida segue a peça mesmo girada)
+  const ex = new V3(), ey = new V3(), ez = new V3(); M.extractBasis(ex, ey, ez); [ex, ey, ez].forEach(v => v.normalize());
+  const pts = [], a = new V3(), b = new V3(), c = new V3();
+  let area = 0;
+  for (const t of tris) {
+    a.fromArray(pos, t * 9).applyMatrix4(M); b.fromArray(pos, t * 9 + 3).applyMatrix4(M); c.fromArray(pos, t * 9 + 6).applyMatrix4(M);
+    area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    pts.push(a.clone(), b.clone(), c.clone());
+  }
+  const faixa = dir => { let lo = Infinity, hi = -Infinity; for (const q of pts) { const d = q.dot(dir); if (d < lo) lo = d; if (d > hi) hi = d; } return [lo, hi]; };
+  // nomes das medidas como no painel: X = largura, Y = profundidade, Z = altura (eixos da peça)
+  const nomes = [tr('largura'), tr('profundidade'), tr('altura')];
+  let txt, centro, cotas = null;
+  if (plana) {
+    const n = emMundo(f).n;
+    // u: o eixo da peça que mais deita no plano da face; v completa (as duas medidas da face)
+    const ord = [0, 1, 2].sort((p, q) => Math.abs([ex, ey, ez][p].dot(n)) - Math.abs([ex, ey, ez][q].dot(n)));
+    const eixo = [ex, ey, ez][ord[0]];
+    const u = eixo.clone().addScaledVector(n, -eixo.dot(n)).normalize(), v = n.clone().cross(u).normalize();
+    const [u0, u1] = faixa(u), [v0, v1] = faixa(v), w = faixa(n)[0];
+    const canto = (su, sv) => u.clone().multiplyScalar(su).addScaledVector(v, sv).addScaledVector(n, w);
+    const cantos = [canto(u0, v0), canto(u1, v0), canto(u1, v1), canto(u0, v1)];
+    centro = canto((u0 + u1) / 2, (v0 + v1) / 2);
+    // contorno de verdade: se não for um retângulo, mede lado por lado (trapézio: base, topo e laterais)
+    const borda = contornoMF(pts);
+    const ret = borda.length === 4 && borda.every((p, i) => {
+      const a = borda[(i + 3) % 4], c = borda[(i + 1) % 4];
+      return Math.abs(p.clone().sub(a).normalize().dot(c.clone().sub(p).normalize())) < 1e-3;
+    });
+    const poligono = !ret && borda.length >= 3 && borda.length <= 12;
+    const lin = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(poligono ? borda : cantos), new THREE.LineBasicMaterial({ color: 0x1e2a30, depthTest: false }));
+    lin.renderOrder = 60; MF.grupo.add(lin);
+    // cada medida com o nome do eixo da peça a que ela corresponde, na ordem X, Y, Z
+    const med = [[ord[0], u1 - u0], [ord[1], v1 - v0]].sort((p, q) => p[0] - q[0]);
+    txt = tr('Face') + ': ' + med.map(([i, d]) => `${nomes[i]} ${fmt(d, 2)}`).join(' × ') + ' mm';
+    // cotas: cada medida no meio do lado do contorno que ela mede
+    cotas = [
+      { pos: canto((u0 + u1) / 2, v0), txt: `${nomes[ord[0]]} ${fmt(u1 - u0, 2)} mm` },
+      { pos: canto(u1, (v0 + v1) / 2), txt: `${nomes[ord[1]]} ${fmt(v1 - v0, 2)} mm` },
+    ];
+    if (poligono) {
+      const lados = borda.map((p, i) => [p, borda[(i + 1) % borda.length]]);
+      cotas = lados.map(([p, q]) => ({ pos: p.clone().add(q).multiplyScalar(0.5), txt: `${fmt(p.distanceTo(q), 2)} mm` }));
+      txt = tr('Face') + ': ' + tt`${borda.length} lados` + ' — ' + lados.map(([p, q]) => fmt(p.distanceTo(q), 2)).join(' · ') + ' mm';
+    }
+    // inclinação da face (0° = deitada, 90° = em pé): em relação à mesa e, se for outra, à base da própria peça
+    const incl = w => Math.acos(Math.min(1, Math.abs(n.dot(w)))) * GRAU;
+    const iMesa = incl(new V3(0, 0, 1)), iPeca = incl(ez), torta = i => i > 0.05 && i < 89.95;
+    if (torta(iMesa) || torta(iPeca)) {
+      let t = tt`inclinação ${fmt(iMesa, 1)}° da mesa`;
+      if (Math.abs(iMesa - iPeca) > 0.05) t += ' · ' + tt`${fmt(iPeca, 1)}° da base da peça`;
+      cotas.push({ pos: centro, txt: t });
+      txt += ' · ' + t;
+    }
+  } else {
+    const [x0, x1] = faixa(ex), [y0, y1] = faixa(ey), [w0, w1] = faixa(ez);
+    centro = ex.clone().multiplyScalar((x0 + x1) / 2).addScaledVector(ey, (y0 + y1) / 2).addScaledVector(ez, (w0 + w1) / 2);
+    txt = tr('Superfície curva') + ': ' + [x1 - x0, y1 - y0, w1 - w0].map((d, i) => `${nomes[i]} ${fmt(d, 2)}`).join(' × ') + ' mm';
+  }
+  limparHoverMF();
+  MF.res = { centro, txt, malhaFace: malhaDeTris(malha, tris, matMedir), cotas };
+  if (cotas) {
+    rotuloMF.hidden = true;
+    MF.res.els = cotas.map(c => { const d = el('div', { class: 'cota-face-lado' }, c.txt); vista.appendChild(d); return d; });
+  } else { rotuloMF.textContent = txt; rotuloMF.hidden = false; }
+  mensagem(txt);
+  desenhar();
+  return true;
+}
+function posicionarRotuloMF() {
+  if (!MF?.res) return;
+  const r = renderer.domElement.getBoundingClientRect(), v = vista.getBoundingClientRect();
+  const por = (p, d, dy) => { const q = p.clone().project(camera); d.style.left = ((q.x + 1) / 2 * r.width + r.left - v.left) + 'px'; d.style.top = ((1 - q.y) / 2 * r.height + r.top - v.top + dy) + 'px'; };
+  if (MF.res.els) MF.res.cotas.forEach((c, i) => por(c.pos, MF.res.els[i], 0));
+  else por(MF.res.centro, rotuloMF, -10);
+}
 // Antes de criar uma peça nova: encerra a operação aberta e volta o gizmo para mover
 function novaPecaPreparar() {
   encerrarModos();
@@ -311,6 +491,7 @@ function encerrarModos(manter = null) {
   if (JF && manter !== 'JF') sairJF();
   if (AL && manter !== 'AL') sairAlinhar();
   if (FM && manter !== 'FM') sairFM();
+  if (MF && manter !== 'MF') sairMF();
   if (ALN && manter !== 'ALN') sairAlinharObj();
   if (ESP && manter !== 'ESP') sairEspelhar();
   if (AF && manter !== 'AF') sairAplicarFace();
@@ -988,6 +1169,7 @@ const fmtInt = n => inteiro(n);
 // Com Ctrl no 2º clique só encosta, mantendo a posição lateral.
 const matFaceOrigem = new THREE.MeshBasicMaterial({ color: 0xe0a100, transparent: true, opacity: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthTest: true });
 const matFaceAlvo = new THREE.MeshBasicMaterial({ color: 0x2e9b4e, transparent: true, opacity: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+let MF = null; // Medir face: { hover, chave, res: { centro, txt, malhaFace }, grupo }
 let JF = null; // { segurando, origem: {id, regiao} | null, destaques: [] }
 
 function regioesDe(malha) {
@@ -1348,7 +1530,7 @@ const eixoV = i => new V3(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0);
 const objIdentidade = new THREE.Object3D(); objIdentidade.updateMatrixWorld(true);
 function idsEscalaveis() { return E.sel.filter(id => malhas.has(id) && !malhas.get(id).userData.erro && !juncaoAtiva(noPorId(id))); }
 function alvoAlcas() {
-  if (MA || ME || JF || AL || FM || ALN || ESP || E.escolhendoPonto) return null;
+  if (MA || ME || JF || AL || FM || MF || ALN || ESP || E.escolhendoPonto) return null;
   if (E.sel.length > 1) {
     const ids = idsEscalaveis(); if (ids.length < 2) return null;
     const b = new THREE.Box3(); for (const id of ids) b.union(caixaDe(id));
@@ -1908,7 +2090,7 @@ function painelAlinhar() {
 const retSel = el('div', { id: 'ret-sel', hidden: true }); vista.appendChild(retSel);
 let caixaSel = null;
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || MA || JF || AL || FM || ALN || ESP || E.escolhendoPonto || deslize || arrasteAlca) return;
+  if (e.button !== 0 || MA || JF || AL || FM || MF || ALN || ESP || E.escolhendoPonto || deslize || arrasteAlca) return;
   if (gizmo.object && gizmo.axis !== null) return;
   if (!ME && raioDoMouse(e).intersectObjects([...malhas.values()], false).length) return;
   caixaSel = { x0: e.clientX, y0: e.clientY, ativo: false };
@@ -1984,7 +2166,7 @@ const DICAS = {
   rotacao: ['Ângulos absolutos em torno da origem do objeto, com uma casa decimal.', 'girar'],
   pivo: ['Escolha o ponto de giro, o eixo e o ângulo. "Ponto escolhido" + "Escolher no modelo" encaixa no vértice mais próximo do clique.', 'girar'],
   grupo: ['Grupo une sólidos e subtrai furos. Desagrupar devolve as peças originais com seus parâmetros.', 'grupo'],
-  passoGiro: ['Encaixe do giro pelo gizmo (os anéis que aparecem no modo girar).', 'girar'],
+  passoGiro: ['Encaixe do giro pelo gizmo com o mouse dentro do anel; fora do anel o giro é livre.', 'girar'],
   passo: ['Encaixe do movimento ao arrastar pelas setas e ao usar as setas do teclado.', 'ajustes'],
   resolucao: ['Quantos segmentos têm as curvas. Rascunho é mais rápido para montar; fina dá superfícies mais lisas no STL.', 'ajustes'],
 };
@@ -2968,7 +3150,7 @@ function desenharAreaFuros() {
 // a câmera atualiza a matriz dela só na hora de desenhar a cena; as cotas (que ficam na página, por cima
 // da vista) são posicionadas antes disso e usavam a posição do quadro anterior: ao girar a vista elas
 // "pulavam" um passo atrás. Agora a matriz é atualizada primeiro.
-function desenhar() { camera.updateMatrixWorld(); ajustarMesaPorBaixo(); if (typeof atualizarSetaZ === 'function') try { atualizarSetaZ(); } catch {} if (ESP && grupoEspelho.children.length) escalarSetasEspelho(); if (window.__alcasOk) { atualizarAlcas(); atualizarCotas(); } if (ALN && grupoPontosAln.children.length) escalarPontosAlinhar(); renderer.render(cena, camera); try { desenharAreaFuros(); } catch (e) { console.warn(e); } }
+function desenhar() { camera.updateMatrixWorld(); ajustarMesaPorBaixo(); if (typeof atualizarSetaZ === 'function') try { atualizarSetaZ(); } catch {} if (ESP && grupoEspelho.children.length) escalarSetasEspelho(); if (window.__alcasOk) { atualizarAlcas(); atualizarCotas(); } if (ALN && grupoPontosAln.children.length) escalarPontosAlinhar(); if (MF?.res) posicionarRotuloMF(); renderer.render(cena, camera); try { desenharAreaFuros(); } catch (e) { console.warn(e); } }
 new ResizeObserver(() => {
   const { clientWidth: w, clientHeight: h } = vista;
   renderer.setSize(w, h); for (const m of Object.values(MAT)) m.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); desenhar();
@@ -3274,10 +3456,10 @@ function atualizarVisual() {
   pivoDaSelecao();
   const prim = malhas.get(E.sel[E.sel.length - 1]);
   const preso = E.sel.length === 1 && juncaoAtiva(noPorId(E.sel[0]));
-  if (prim && !MA && !ME && !JF && !AL && !FM && !ALN && !ESP && E.modoGizmo === 'girar') { posicionarAjudanteGiro(); gizmo.attach(ajudanteGiro); }
+  if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && E.modoGizmo === 'girar') { posicionarAjudanteGiro(); gizmo.attach(ajudanteGiro); }
   else if (AF) gizmo.detach();
-  else if (prim && !MA && !ME && !JF && !AL && !FM && !ALN && !ESP && !preso && moverPeca) gizmo.detach(); // move arrastando a peça
-  else if (prim && !MA && !ME && !JF && !AL && !FM && !ALN && !ESP && !preso) { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setSize(0.9); gizmo.attach(prim); } // o gizmo de mover tem sempre o tamanho padrão
+  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !preso && moverPeca) gizmo.detach(); // move arrastando a peça
+  else if (prim && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !preso) { gizmo.showX = gizmo.showY = gizmo.showZ = true; gizmo.setSize(0.9); gizmo.attach(prim); } // o gizmo de mover tem sempre o tamanho padrão
   else if (!ME) gizmo.detach();
   atualizarMarcador();
   desenhar();
@@ -3354,7 +3536,7 @@ const setaZ = new THREE.Group();
   const pega = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); pega.position.z = 0.6; // área de pegar maior
   setaZ.add(haste, ponta, pega); setaZ.traverse(o => { o.renderOrder = 60; }); setaZ.visible = false; cena.add(setaZ);
 }
-const podeMoverPeca = () => moverPeca && E.modoGizmo === 'mover' && !MA && !ME && !JF && !AL && !FM && !ALN && !ESP && !AF && !TX && !E.escolhendoPonto;
+const podeMoverPeca = () => moverPeca && E.modoGizmo === 'mover' && !MA && !ME && !JF && !AL && !FM && !MF && !ALN && !ESP && !AF && !TX && !E.escolhendoPonto;
 function atualizarSetaZ() {
   const ver = podeMoverPeca() && E.sel.length > 0 && !(E.sel.length === 1 && juncaoAtiva(noPorId(E.sel[0])));
   setaZ.visible = ver;
@@ -3463,7 +3645,7 @@ window.addEventListener('pointerup', e => {
 
 renderer.domElement.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
-  toque = { x: e.clientX, y: e.clientY, noGizmo: gizmo.axis !== null && !!gizmo.object && !E.escolhendoPonto && !MA && !JF && !AL && !FM && !ALN };
+  toque = { x: e.clientX, y: e.clientY, noGizmo: gizmo.axis !== null && !!gizmo.object && !E.escolhendoPonto && !MA && !JF && !AL && !FM && !MF && !ALN };
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (e.button !== 0 || !toque) return;
@@ -3487,6 +3669,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (JF) { if (faceSobMouse(e, alvosJF())) { clicarJF(e); return; } sairJF(); mensagem(tr('Juntar faces cancelado.')); }
   else if (AL) { if (linhaSobMouse(e)) { clicarAlinhar(e); return; } sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); }
   else if (FM) { if (faceSobMouse(e, E.sel.map(id => malhas.get(id)).filter(Boolean))) { clicarFM(e); return; } sairFM(); mensagem(tr('Face na mesa cancelado.')); }
+  else if (MF) { if (clicarMF(e)) return; sairMF(); mensagem(tr('Medir face concluído.')); }
   else if (ALN) { if (pontoAlinharSob(e) || (hit && E.sel.includes(hit.object.userData.id))) { clicarALN(e); return; } sairAlinharObj(); mensagem(tr('Alinhar concluído.')); }
   else if (ESP) { if (setaEspelhoSob(e)) { clicarESP(e); return; } sairEspelhar(); mensagem(tr('Espelhar concluído.')); }
   else if (AF) { clicarAF(e); return; }
@@ -3699,8 +3882,8 @@ gizmo.addEventListener('mouseUp', () => {
   }
   arraste = null;
 });
-// Giro pelos anéis (X, Y, Z): com o mouse DENTRO do anel o giro anda em passos de 22,5° (22,5, 45, 67,5, 90…);
-// fora do anel, segue o "Passo de giro" da barra (livre, por padrão). Como no Tinkercad.
+// Giro pelos anéis (X, Y, Z): com o mouse DENTRO do anel o giro anda no "Passo de giro" da barra de status;
+// fora do anel, é livre. Como no Tinkercad (lá o passo é fixo).
 window.addEventListener('pointermove', e => {
   if (!arraste?.girar || !gizmo.dragging || !['X', 'Y', 'Z', 'XYZE', 'E'].includes(gizmo.axis) || gizmo.object !== ajudanteGiro) return;
   const r = renderer.domElement.getBoundingClientRect(), c = ajudanteGiro.position.clone().project(camera);
@@ -3710,12 +3893,18 @@ window.addEventListener('pointermove', e => {
   // o anel amarelo (E, de frente para a tela) é maior que os outros: o "dentro" dele vai até a borda dele
   const dentro = Math.hypot(e.clientX - cx, e.clientY - cy) < raioMundo * pxPorMM * (gizmo.axis === 'E' ? 1.3 : 1.05);
   const passo = Number($('#passo-giro').value) || 0;
+  // o cursor fica escondido no giro: um marcador mostra onde ele está e se está dentro do anel (passo) ou fora (livre)
+  const v = vista.getBoundingClientRect();
+  cursorGiro.hidden = false; cursorGiro.classList.toggle('dentro', dentro && !!passo);
+  cursorGiro.style.left = (e.clientX - v.left) + 'px'; cursorGiro.style.top = (e.clientY - v.top) + 'px';
+  cursorGiro.dataset.txt = dentro && passo ? fmt(passo, passo % 1 ? 1 : 0) + '°' : tr('livre');
   if (gizmo.axis === 'XYZE') { // giro livre (esfera): o encaixe é feito por eixo no código abaixo (arraste.livre)
-    arraste.livre = dentro ? 22.5 : passo; gizmo.setRotationSnap(null); return;
+    arraste.livre = dentro ? passo : 0; gizmo.setRotationSnap(null); return;
   }
-  const quer = dentro ? 22.5 * RAD : (passo ? passo * RAD : null);
-  if (gizmo.rotationSnap !== quer) { gizmo.setRotationSnap(quer); arraste.passo45 = dentro; }
+  const quer = dentro && passo ? passo * RAD : null;
+  if (gizmo.rotationSnap !== quer) gizmo.setRotationSnap(quer);
 }, true);
+const cursorGiro = el('div', { id: 'cursor-giro', hidden: true }); vista.appendChild(cursorGiro);
 function aplicarPassoGiro() { const v = Number($('#passo-giro').value); gizmo.setRotationSnap(v ? v * RAD : null); localStorage.setItem('passoGiro', v); }
 $('#passo-giro').value = localStorage.getItem('passoGiro') ?? '15';
 $('#passo-giro').addEventListener('change', aplicarPassoGiro); aplicarPassoGiro();
@@ -4769,6 +4958,8 @@ function ladrilho(rotulo, imagem, icone, classe, titulo, acao, soltar, fantasma 
     if (e.button !== 0) return;
     arrasteLista = { x0: e.clientX, y0: e.clientY, soltar, fantasma, ativo: false, ultimo: e };
   });
+  // clicar não dá foco ao ladrilho: assim nenhuma forma fica marcada na lista (e o teclado continua com a vista)
+  b.addEventListener('mousedown', e => e.preventDefault());
   return b;
 }
 function sobreAVista(e) { const r = renderer.domElement.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; }
@@ -5031,6 +5222,7 @@ const comandos = {
   grade1: () => trocarGrade(1), grade25: () => trocarGrade(2.5), grade5: () => trocarGrade(5), grade10: () => trocarGrade(10),
   juntarFaces: () => (JF ? sairJF() : entrarJF(false)),
   faceNaMesa: () => (FM ? sairFM() : entrarFM()),
+  medirFace: () => (MF ? sairMF() : entrarMF()),
   soltarJuncao: () => {
     const presos = selecionados().filter(n => n.juncao);
     if (!presos.length) return mensagem(tr('Nenhuma peça selecionada está presa por junção.'));
@@ -5058,7 +5250,7 @@ const comandos = {
   recarregarPlugins: async () => { await carregarPlugins(); await carregarPecas(); }, abrirPastaPlugins: () => anvil.abrirPastaPlugins(),
 };
 const CMD_NEUTROS = new Set(['vistaIso', 'vistaTopo', 'vistaFrente', 'vistaDireita', 'ajustar', 'verTriangulos', 'ajuda', 'sobre', 'guiaIA', 'idiomaPt', 'idiomaEn', 'salvar', 'salvarComo', 'exportarStl', 'exportarStlPorObjeto', 'abrirPastaPlugins', 'abrirPastaPecas']);
-const CMD_MODO = { juntarFaces: 'JF', faceNaMesa: 'FM', alinhar: 'ALN', espelharModo: 'ESP' };
+const CMD_MODO = { juntarFaces: 'JF', faceNaMesa: 'FM', medirFace: 'MF', alinhar: 'ALN', espelharModo: 'ESP' };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (!b) return;
   if (!CMD_NEUTROS.has(b.dataset.cmd)) encerrarModos(CMD_MODO[b.dataset.cmd] ?? null);
@@ -5076,9 +5268,9 @@ document.addEventListener('keydown', e => {
     c && k === 'e' ? exportarStl : c && e.shiftKey && k === 'z' ? comandos.refazer : c && k === 'z' ? comandos.desfazer : c && k === 'y' ? comandos.refazer :
     c && k === 'd' ? duplicar : c && e.shiftKey && k === 'g' ? desagrupar : c && k === 'g' ? agrupar :
     c && k === 'c' ? copiar : c && k === 'v' ? colar : c && k === 'x' ? recortar : c && k === 'a' ? () => { E.sel = E.doc.objetos.map(o => o.id); atualizarVisual(); montarPainel(); } :
-    c && k === 'i' ? importarStl : !c && k === 'r' ? comandos.alternarGizmo : !c && e.shiftKey && k === 'j' ? comandos.soltarJuncao : !c && k === 'b' ? comandos.faceNaMesa : !c && k === 'l' ? comandos.alinhar : !c && k === 'm' ? comandos.espelharModo : c && k === 'k' ? consolidar : !c && k === 'j' ? () => { if (!e.repeat) entrarJF(true); } : !c && k === 't' ? comandos.verTriangulos :
+    c && k === 'i' ? importarStl : !c && k === 'r' ? comandos.alternarGizmo : !c && e.shiftKey && k === 'j' ? comandos.soltarJuncao : !c && k === 'b' ? comandos.faceNaMesa : !c && k === 'd' ? comandos.medirFace : !c && k === 'l' ? comandos.alinhar : !c && k === 'm' ? comandos.espelharModo : c && k === 'k' ? consolidar : !c && k === 'j' ? () => { if (!e.repeat) entrarJF(true); } : !c && k === 't' ? comandos.verTriangulos :
     k === 'enter' && AL ? sairAlinhar : k === 'enter' && MA ? aplicarModoAresta : k === 'delete' && ME ? apagarSelecaoME : k === 'delete' && !MA ? excluir : !c && k === 'h' ? alternarFuro : !c && k === 'f' ? () => enquadrar() : k === 'home' ? () => enquadrar('iso') :
-    k === 'escape' ? () => { if (menuAberto) fecharMenu(); else if (E.escolhendoPonto) cancelarEscolha(); else if (FM) { sairFM(); mensagem(tr('Face na mesa cancelado.')); } else if (ALN) sairAlinharObj(); else if (ESP) sairEspelhar(); else if (AF) { sairAplicarFace(); mensagem(tr('Aplicar na face cancelado.')); } else if (TX) { sairTextura(); mensagem(tr('Textura cancelada.')); } else if (AL) { sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); } else if (JF) { sairJF(); mensagem(tr('Juntar faces cancelado.')); } else if (MA) sairModoAresta(); else if (ME) sairME(); else { E.sel = []; atualizarVisual(); montarPainel(); } } :
+    k === 'escape' ? () => { if (menuAberto) fecharMenu(); else if (E.escolhendoPonto) cancelarEscolha(); else if (FM) { sairFM(); mensagem(tr('Face na mesa cancelado.')); } else if (MF) { sairMF(); mensagem(tr('Medir face concluído.')); } else if (ALN) sairAlinharObj(); else if (ESP) sairEspelhar(); else if (AF) { sairAplicarFace(); mensagem(tr('Aplicar na face cancelado.')); } else if (TX) { sairTextura(); mensagem(tr('Textura cancelada.')); } else if (AL) { sairAlinhar(); mensagem(tr('Junção mantida sem alinhar arestas. Arraste a peça para deslizar sobre a outra.')); } else if (JF) { sairJF(); mensagem(tr('Juntar faces cancelado.')); } else if (MA) sairModoAresta(); else if (ME) sairME(); else { E.sel = []; atualizarVisual(); montarPainel(); } } :
     k === 'arrowleft' ? () => teclaSeta(e, -1, 0, 0) : k === 'arrowright' ? () => teclaSeta(e, 1, 0, 0) :
     c && k === 'arrowup' ? () => teclaSeta(e, 0, 0, 1) : c && k === 'arrowdown' ? () => teclaSeta(e, 0, 0, -1) :
     k === 'arrowup' ? () => teclaSeta(e, 0, 1, 0) : k === 'arrowdown' ? () => teclaSeta(e, 0, -1, 0) : null);
